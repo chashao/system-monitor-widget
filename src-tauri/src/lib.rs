@@ -161,6 +161,7 @@ pub fn run() {
             commands::save_settings,
             commands::show_context_menu,
             commands::open_settings,
+            commands::quit_app,
         ])
         .setup(|app| {
             let stored = app

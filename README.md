@@ -119,6 +119,12 @@ Snapshot (one event per tick, about 1 KB):
 Network rates are in **bytes per second**. The UI shows bits by default;
 double-click the network row to switch to bytes (the choice is saved).
 
+### Closing the widget
+
+Point at the card and click the **×** in its top-right corner to quit the
+widget completely. **Quit** in the right-click and tray menus does the same.
+**Hide** only hides the card; the program keeps running in the tray.
+
 ### Settings
 
 Right-click the widget (or use the tray menu) and choose **Settings…**. Settings

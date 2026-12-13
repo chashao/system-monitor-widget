@@ -25,6 +25,12 @@ pub fn save_settings<R: Runtime>(
     update_settings(&app, settings)
 }
 
+/// Quit the widget process (the card's close button).
+#[tauri::command]
+pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     open_settings_window(&app).map_err(|e| e.to_string())

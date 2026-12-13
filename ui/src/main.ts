@@ -138,7 +138,13 @@ const card = document.getElementById("card")!;
 // tauri-plugin-window-state.
 card.addEventListener("mousedown", (e) => {
   if (e.button !== 0 || e.detail > 1) return;
+  if ((e.target as Element).closest("#close")) return; // don't start a drag on the close button
   void getCurrentWindow().startDragging();
+});
+
+// Close button: quits the whole widget process (not just hides the window).
+document.getElementById("close")?.addEventListener("click", () => {
+  void invoke("quit_app").catch((e) => console.error("quit_app", e));
 });
 
 // Double-click the network row to switch between bits and bytes (saved).
