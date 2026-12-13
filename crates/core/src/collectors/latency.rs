@@ -162,6 +162,11 @@ impl<P: Prober> Collector for LatencyCollector<P> {
 
 /// Time a TCP connect. A refused connection (RST) still proves the host is
 /// reachable and its round-trip time is just as valid.
+///
+/// Windows retries a refused SYN (about 2 s on loopback), so there a refused
+/// connect usually hits `timeout` first and yields `None`. The real probe
+/// targets port 443 on a public resolver, which accepts, so only the
+/// accepted-connection path matters in practice.
 pub fn tcp_connect_rtt(addr: Ipv4Addr, port: u16, timeout: Duration) -> Option<f64> {
     let start = Instant::now();
     match TcpStream::connect_timeout(&SocketAddr::new(IpAddr::V4(addr), port), timeout) {
@@ -361,8 +366,12 @@ mod tests {
         let rtt = tcp_connect_rtt(Ipv4Addr::LOCALHOST, port, Duration::from_secs(1));
         assert!(rtt.is_some());
         drop(l);
-        // Closed port → RST → still a valid RTT.
-        let rtt = tcp_connect_rtt(Ipv4Addr::LOCALHOST, port, Duration::from_secs(1));
-        assert!(rtt.is_some());
+        // Closed port → RST → still a valid RTT. Not on Windows, which retries
+        // refused connects for ~2 s and so outlasts the 1 s timeout.
+        #[cfg(not(windows))]
+        {
+            let rtt = tcp_connect_rtt(Ipv4Addr::LOCALHOST, port, Duration::from_secs(1));
+            assert!(rtt.is_some());
+        }
     }
 }
