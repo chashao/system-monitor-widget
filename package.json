@@ -1,0 +1,22 @@
+{
+  "name": "system-monitor-widget",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite ui",
+    "build": "tsc -p ui && vite build ui",
+    "typecheck": "tsc -p ui",
+    "test": "vitest run --root ui",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

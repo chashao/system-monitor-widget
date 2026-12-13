@@ -1,0 +1,30 @@
+[package]
+name = "sysmon-widget"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Always-visible Windows desktop system monitor widget (Tauri 2)"
+
+[lib]
+name = "sysmon_widget_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+sysmon-core = { path = "../crates/core" }
+tauri = { version = "=2.13.1", features = ["tray-icon"] }
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-window-state = "=2.5.1"
+tauri-plugin-store = "=2.5.1"
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }

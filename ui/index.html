@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>System Monitor</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="card" class="card" aria-label="System monitor">
+      <section class="row" data-metric="cpu">
+        <h2>CPU</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+      <section class="row" data-metric="gpu">
+        <h2>GPU</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+      <section class="row" data-metric="ram">
+        <h2>Memory</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+      <section class="row" data-metric="net">
+        <h2>Network</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+      <section class="row" data-metric="latency">
+        <h2>Latency</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+      <section class="row" data-metric="disks">
+        <h2>Disks</h2>
+        <div class="value" data-field="headline">—</div>
+        <div class="detail" data-field="detail"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
