@@ -13,9 +13,10 @@ use crate::rate::{CounterRate, Ema};
 use crate::snapshot::NetSnap;
 
 pub const INTERVAL: Duration = Duration::from_secs(1);
-/// How often the active adapter / gateway is re-resolved. (Milestone 4 adds
-/// NotifyIpInterfaceChange so changes are picked up immediately.)
-pub const RESOLVE_EVERY: Duration = Duration::from_secs(10);
+/// Fallback re-resolve interval for the active adapter / gateway. On Windows,
+/// interface and route change notifications trigger a re-resolve on the next
+/// tick, so this only catches anything they miss.
+pub const RESOLVE_EVERY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveAdapter {
@@ -31,6 +32,12 @@ pub trait NetSource: Send + 'static {
     fn resolve(&mut self) -> Result<Option<ActiveAdapter>, String>;
     /// Cumulative (received, transmitted) byte counters for that adapter.
     fn counters(&mut self, adapter: &ActiveAdapter) -> Result<(u64, u64), String>;
+    /// True if the platform signalled an interface or route change since the
+    /// last call (the call clears the signal). Sources without notifications
+    /// rely on [`RESOLVE_EVERY`].
+    fn take_changed(&mut self) -> bool {
+        false
+    }
 }
 
 pub struct NetworkCollector<S: NetSource> {
@@ -67,9 +74,11 @@ impl<S: NetSource> NetworkCollector<S> {
 
     /// Core logic with an explicit clock (tests drive `now`).
     pub fn collect_at(&mut self, now: Instant) -> Result<Reading, CollectorError> {
-        let stale = self
-            .last_resolve
-            .is_none_or(|t| now.saturating_duration_since(t) >= RESOLVE_EVERY);
+        let changed = self.source.take_changed();
+        let stale = changed
+            || self
+                .last_resolve
+                .is_none_or(|t| now.saturating_duration_since(t) >= RESOLVE_EVERY);
         if stale || self.active.is_none() {
             let resolved = self.source.resolve().map_err(CollectorError::Failed)?;
             self.last_resolve = Some(now);
@@ -145,12 +154,16 @@ mod win {
     //! IP Helper: default routes from GetIpForwardTable2, interface details and
     //! counters from GetIfEntry2, interface metric from GetIpInterfaceEntry.
 
+    use std::ffi::c_void;
     use std::net::Ipv4Addr;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
-    use windows::Win32::Foundation::NO_ERROR;
+    use windows::Win32::Foundation::{HANDLE, NO_ERROR};
     use windows::Win32::NetworkManagement::IpHelper::{
-        FreeMibTable, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry, MIB_IF_ROW2,
-        MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW,
+        CancelMibChangeNotify2, FreeMibTable, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry,
+        NotifyIpInterfaceChange, NotifyRouteChange2, MIB_IF_ROW2, MIB_IPFORWARD_ROW2,
+        MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE,
     };
     use windows::Win32::Networking::WinSock::AF_INET;
 
@@ -161,11 +174,84 @@ mod win {
     /// IF_OPER_STATUS::IfOperStatusUp
     const OPER_UP: i32 = 1;
 
-    pub struct IpHelperSource;
+    /// Follows the default route via IP Helper. Interface and IPv4 route
+    /// change notifications set `changed`, so Wi-Fi ↔ Ethernet switches, cable
+    /// pulls and VPNs coming up are picked up on the next tick.
+    pub struct IpHelperSource {
+        changed: Arc<AtomicBool>,
+        handles: Vec<HANDLE>,
+    }
+
+    // SAFETY: the notification handles are only passed back to
+    // CancelMibChangeNotify2 (in Drop); IP Helper allows that from any thread.
+    unsafe impl Send for IpHelperSource {}
+
+    unsafe extern "system" fn on_interface_change(
+        ctx: *const c_void,
+        _row: *const MIB_IPINTERFACE_ROW,
+        _kind: MIB_NOTIFICATION_TYPE,
+    ) {
+        // SAFETY: `ctx` is the AtomicBool inside `IpHelperSource::changed`, which
+        // outlives the registration (cancelled in Drop before the Arc is freed).
+        unsafe { (*(ctx as *const AtomicBool)).store(true, Ordering::Release) };
+    }
+
+    unsafe extern "system" fn on_route_change(
+        ctx: *const c_void,
+        _row: *const MIB_IPFORWARD_ROW2,
+        _kind: MIB_NOTIFICATION_TYPE,
+    ) {
+        // SAFETY: as in `on_interface_change`.
+        unsafe { (*(ctx as *const AtomicBool)).store(true, Ordering::Release) };
+    }
 
     impl IpHelperSource {
         pub fn new() -> Result<Self, CollectorError> {
-            Ok(Self)
+            let changed = Arc::new(AtomicBool::new(false));
+            let ctx = Arc::as_ptr(&changed) as *const c_void;
+            let mut handles = Vec::new();
+
+            let mut h = HANDLE::default();
+            // SAFETY: callback and context stay valid until CancelMibChangeNotify2 in Drop.
+            let rc = unsafe {
+                NotifyIpInterfaceChange(
+                    AF_INET,
+                    Some(on_interface_change),
+                    Some(ctx),
+                    false,
+                    &mut h,
+                )
+            };
+            if rc == NO_ERROR {
+                handles.push(h);
+            } else {
+                tracing::warn!(
+                    "NotifyIpInterfaceChange failed ({}); polling every 30 s",
+                    rc.0
+                );
+            }
+
+            let mut h = HANDLE::default();
+            // SAFETY: as above.
+            let rc =
+                unsafe { NotifyRouteChange2(AF_INET, Some(on_route_change), ctx, false, &mut h) };
+            if rc == NO_ERROR {
+                handles.push(h);
+            } else {
+                tracing::warn!("NotifyRouteChange2 failed ({}); polling every 30 s", rc.0);
+            }
+
+            Ok(Self { changed, handles })
+        }
+    }
+
+    impl Drop for IpHelperSource {
+        fn drop(&mut self) {
+            for h in self.handles.drain(..) {
+                // SAFETY: `h` came from a successful Notify* call and is cancelled once.
+                // CancelMibChangeNotify2 waits for running callbacks to finish.
+                let _ = unsafe { CancelMibChangeNotify2(h) };
+            }
         }
     }
 
@@ -255,6 +341,10 @@ mod win {
             }
             Ok((row.InOctets, row.OutOctets))
         }
+
+        fn take_changed(&mut self) -> bool {
+            self.changed.swap(false, Ordering::AcqRel)
+        }
     }
 }
 
@@ -334,6 +424,7 @@ mod tests {
         adapter: Option<ActiveAdapter>,
         counters: VecDeque<Result<(u64, u64), String>>,
         resolves: usize,
+        changed: bool,
     }
 
     impl NetSource for Fake {
@@ -343,6 +434,9 @@ mod tests {
         }
         fn counters(&mut self, _: &ActiveAdapter) -> Result<(u64, u64), String> {
             self.counters.pop_front().unwrap_or(Err("exhausted".into()))
+        }
+        fn take_changed(&mut self) -> bool {
+            std::mem::take(&mut self.changed)
         }
     }
 
@@ -368,6 +462,7 @@ mod tests {
             adapter: Some(wifi()),
             counters: vec![Ok((0, 0)), Ok((1_000, 100)), Ok((3_000, 300))].into(),
             resolves: 0,
+            changed: false,
         };
         let mut c = NetworkCollector::new(src, ctx.clone());
         let t0 = Instant::now();
@@ -388,6 +483,7 @@ mod tests {
             adapter: Some(wifi()),
             counters: vec![Ok((5_000, 0)), Ok((10, 0)), Ok((1_010, 0))].into(),
             resolves: 0,
+            changed: false,
         };
         let mut c = NetworkCollector::new(src, NetContext::default());
         let t0 = Instant::now();
@@ -408,6 +504,7 @@ mod tests {
             adapter: None,
             counters: VecDeque::new(),
             resolves: 0,
+            changed: false,
         };
         let mut c = NetworkCollector::new(src, ctx.clone());
         let n = net(c.collect_at(Instant::now()));
@@ -420,15 +517,51 @@ mod tests {
     fn re_resolves_periodically_not_every_tick() {
         let src = Fake {
             adapter: Some(wifi()),
-            counters: (0..20).map(|i| Ok((i * 10, i))).collect(),
+            counters: (0..40).map(|i| Ok((i * 10, i))).collect(),
             resolves: 0,
+            changed: false,
         };
         let mut c = NetworkCollector::new(src, NetContext::default());
         let t0 = Instant::now();
-        for i in 0..=10 {
+        let every = RESOLVE_EVERY.as_secs();
+        for i in 0..=every {
             let _ = c.collect_at(t0 + Duration::from_secs(i));
         }
-        assert_eq!(c.source.resolves, 2); // t=0 and t=10
+        assert_eq!(c.source.resolves, 2); // t=0 and t=RESOLVE_EVERY
+    }
+
+    #[test]
+    fn change_notification_re_resolves_on_the_next_tick() {
+        let ctx = NetContext::default();
+        let src = Fake {
+            adapter: Some(wifi()),
+            counters: (0..10).map(|i| Ok((i * 1_000, 0))).collect(),
+            resolves: 0,
+            changed: false,
+        };
+        let mut c = NetworkCollector::new(src, ctx.clone());
+        let t0 = Instant::now();
+        let _ = c.collect_at(t0);
+        assert!(net(c.collect_at(t0 + Duration::from_secs(1))).online);
+        assert_eq!(c.source.resolves, 1);
+
+        // Ethernet plugged in: the platform signals a change; the next tick
+        // re-resolves at once, publishes the new gateway and starts a new baseline.
+        c.source.adapter = Some(ActiveAdapter {
+            key: "12".into(),
+            name: "Ethernet".into(),
+            gateway: Some(Ipv4Addr::new(10, 0, 0, 1)),
+        });
+        c.source.changed = true;
+        assert_eq!(
+            c.collect_at(t0 + Duration::from_secs(2)),
+            Err(CollectorError::WarmingUp)
+        );
+        assert_eq!(c.source.resolves, 2);
+        assert_eq!(ctx.gateway(), Some(Ipv4Addr::new(10, 0, 0, 1)));
+        let n = net(c.collect_at(t0 + Duration::from_secs(3)));
+        assert_eq!(n.adapter.as_deref(), Some("Ethernet"));
+        assert_eq!(c.source.resolves, 2); // the signal was consumed
     }
 
     #[test]
@@ -437,6 +570,7 @@ mod tests {
             adapter: Some(wifi()),
             counters: vec![Ok((0, 0)), Err("gone".into()), Ok((0, 0))].into(),
             resolves: 0,
+            changed: false,
         };
         let mut c = NetworkCollector::new(src, NetContext::default());
         let t0 = Instant::now();

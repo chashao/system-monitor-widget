@@ -1,4 +1,4 @@
-//! Tray icon with Show / Hide / Settings / Quit. The tooltip is updated by the sampler
+//! Tray icon with Show / Hide / Settings / Open log folder / Quit. The tooltip is updated by the sampler
 //! loop on every snapshot.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -20,9 +20,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, "logs", "Open log folder", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &settings, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &settings, &logs, &sep, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("System monitor: starting…")
@@ -50,6 +51,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     tracing::warn!("settings window failed: {e}");
                 }
             }
+            "logs" => open_log_folder(),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -58,4 +60,20 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// Open the log folder in File Explorer.
+fn open_log_folder() {
+    let Some(dir) = crate::logging::log_dir() else {
+        tracing::warn!("no log folder");
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(not(windows))]
+    let opener = "xdg-open";
+    if let Err(e) = std::process::Command::new(opener).arg(&dir).spawn() {
+        tracing::warn!("couldn't open {}: {e}", dir.display());
+    }
 }

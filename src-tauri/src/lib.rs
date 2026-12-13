@@ -3,6 +3,7 @@
 //! mirroring the numbers, a native right-click menu and a settings window.
 
 mod commands;
+mod logging;
 mod settings;
 mod tray;
 mod window;
@@ -109,7 +110,11 @@ fn apply_settings<R: Runtime>(app: &AppHandle<R>, prev: Option<&Settings>, next:
     }
 
     if prev.map(|p| p.target()) != Some(next.target()) {
+        tracing::info!(target = %next.target(), "starting sampler");
         start_sampler(app, next);
+    }
+    if prev.is_some() {
+        tracing::info!(?next, "settings changed");
     }
 
     if let Err(e) = app.emit(settings::CHANGED_EVENT, next) {
@@ -137,11 +142,7 @@ pub fn update_settings<R: Runtime>(app: &AppHandle<R>, next: Settings) -> Result
 }
 
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
-        )
-        .init();
+    logging::init();
 
     tauri::Builder::default()
         .plugin(
@@ -152,10 +153,13 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                // Registry value name under HKCU\...\Run; the NSIS uninstall
+                // hook (windows/hooks.nsh) removes the same name.
+                .app_name("SysWidget")
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -175,6 +179,15 @@ pub fn run() {
             });
 
             tray::create(app.handle())?;
+            if let Some(main) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                window::watch_volume_changes(&main, move || {
+                    tracing::info!("volume added or removed; refreshing disks");
+                    handle
+                        .state::<AppState>()
+                        .send(Command::RefreshNow("disks"));
+                });
+            }
             // `prev = None` applies everything, including starting the sampler.
             apply_settings(app.handle(), None, &initial);
             Ok(())

@@ -5,9 +5,9 @@ network throughput, network latency and disk space, refreshed every second.
 It's built with **Tauri 2**: a Rust sampler reads the metrics and a plain
 TypeScript + SVG front end draws them (no chart library).
 
-> **Status: early development.** Milestones 1–3 are done: the sampler, the
-> widget window, 60 s sparklines, colour bands, a right-click menu and a
-> Settings window. Hardening and installer polish come in milestone 4.
+> **Status: v0.2.0.** All four milestones are implemented. The Windows build
+> and automated tests pass in CI; the [manual test pass](docs/manual-test.md)
+> on a real PC is the remaining release step.
 
 ## Milestones
 
@@ -16,14 +16,14 @@ TypeScript + SVG front end draws them (no chart library).
 | 1 | **Sampler spike**: Rust CLI printing every metric once per second; measures its own footprint (`--bench`) | ✅ Done |
 | 2 | **Widget shell**: frameless, transparent, pinned to the desktop, draggable, remembers its position; tray icon with Show/Hide/Settings/Quit and a live tooltip | ✅ Done |
 | 3 | **Full UI**: 60 s sparklines with hover values, disk bars, RAM and latency colour bands, degraded states, right-click menu (Settings, Always on top, Hide, Quit), Settings window with stored settings | ✅ Done (per-core bars still to come) |
-| 4 | **Hardening and release**: adapter-change notifications, WM_DEVICECHANGE, logging to `%LOCALAPPDATA%`, autostart toggle, installer, manual test pass | ⏳ |
+| 4 | **Hardening and release**: interface/route change notifications, drive arrival/removal (WM_DEVICECHANGE), collector back-off, rotating log files, start on login, per-user installers with an uninstall clean-up hook, [manual test checklist](docs/manual-test.md) | ✅ Done (manual pass pending) |
 
 ### Not yet done (planned)
 - Per-core CPU bars (click the CPU row) (M3 follow-up).
 - Settings for probe method, adapter selection, volumes shown and GPU choice; they use the design-doc defaults for now.
-- `NotifyIpInterfaceChange`: the active adapter is re-resolved every 10 s for now (M4).
-- `WM_DEVICECHANGE`: disks refresh every 30 s for now; `sampler::Command::RefreshNow("disks")` is ready for the hook (M4).
-- Mica/Acrylic (`window-vibrancy`), click-through mode, file logging with rotation (M3/M4).
+- A removed drive disappears at once instead of greying out for 60 s first.
+- Mica/Acrylic (`window-vibrancy`) and click-through mode.
+- Auto-update (`tauri-plugin-updater`, planned for v1.1).
 
 ## Metrics
 
@@ -118,6 +118,19 @@ Snapshot (one event per tick, about 1 KB):
 
 Network rates are in **bytes per second**. The UI shows bits by default;
 double-click the network row to switch to bytes (the choice is saved).
+
+### Logs
+
+Logs go to `%LOCALAPPDATA%\SysWidget\logs\syswidget.<date>.log`, one file a
+day, 7 days kept. Tray › **Open log folder** opens it. Set `RUST_LOG` (for
+example `RUST_LOG=debug`) to change the level.
+
+### Install and uninstall
+
+`SysWidget_<version>_x64-setup.exe` (NSIS) installs per user, without admin
+rights, and adds a Start menu shortcut. The `.msi` is also built. Uninstalling
+the NSIS build also removes the "Start on login" registry entry
+(`src-tauri/windows/hooks.nsh`).
 
 ### Closing the widget
 
