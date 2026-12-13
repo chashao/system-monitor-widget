@@ -5,23 +5,22 @@ network throughput, network latency and disk space, refreshed every second.
 It's built with **Tauri 2**: a Rust sampler reads the metrics and a plain
 TypeScript + SVG front end draws them (no chart library).
 
-> **Status: early development.** Milestone 1 (sampler spike) is done, and
-> milestone 2 (widget shell) works with live numbers. Charts, colour bands,
-> settings and the installer polish come in milestones 3 and 4.
+> **Status: early development.** Milestones 1–3 are done: the sampler, the
+> widget window, 60 s sparklines, colour bands, a right-click menu and a
+> Settings window. Hardening and installer polish come in milestone 4.
 
 ## Milestones
 
 | # | Milestone | Status |
 |---|-----------|--------|
 | 1 | **Sampler spike**: Rust CLI printing every metric once per second; measures its own footprint (`--bench`) | ✅ Done |
-| 2 | **Widget shell**: frameless, transparent, pinned to the desktop, draggable, remembers its position; live numbers, no charts; tray icon with Show/Hide/Quit and a live tooltip | ✅ Working (see "Not yet done") |
-| 3 | **Full UI**: 60 s sparklines, per-core bars, colour bands, every degraded state, right-click menu, Settings window | ⏳ Next |
+| 2 | **Widget shell**: frameless, transparent, pinned to the desktop, draggable, remembers its position; tray icon with Show/Hide/Settings/Quit and a live tooltip | ✅ Done |
+| 3 | **Full UI**: 60 s sparklines with hover values, disk bars, RAM and latency colour bands, degraded states, right-click menu (Settings, Always on top, Hide, Quit), Settings window with stored settings | ✅ Done (per-core bars still to come) |
 | 4 | **Hardening and release**: adapter-change notifications, WM_DEVICECHANGE, logging to `%LOCALAPPDATA%`, autostart toggle, installer, manual test pass | ⏳ |
 
 ### Not yet done (planned)
-- Sparklines, colour bands in the UI, per-core bars, hover tooltips (M3). Colour-band logic already exists and is tested in `sysmon-core::bands`.
-- Settings window and persisted settings. `tauri-plugin-store` is registered but not used yet (M3).
-- A "Start on login" tray toggle. `tauri-plugin-autostart` is registered but not enabled yet (M3/M4).
+- Per-core CPU bars (click the CPU row) (M3 follow-up).
+- Settings for probe method, adapter selection, volumes shown and GPU choice; they use the design-doc defaults for now.
 - `NotifyIpInterfaceChange`: the active adapter is re-resolved every 10 s for now (M4).
 - `WM_DEVICECHANGE`: disks refresh every 30 s for now; `sampler::Command::RefreshNow("disks")` is ready for the hook (M4).
 - Mica/Acrylic (`window-vibrancy`), click-through mode, file logging with rotation (M3/M4).
@@ -118,7 +117,16 @@ Snapshot (one event per tick, about 1 KB):
 ```
 
 Network rates are in **bytes per second**. The UI shows bits by default;
-double-click the network row to switch to bytes.
+double-click the network row to switch to bytes (the choice is saved).
+
+### Settings
+
+Right-click the widget (or use the tray menu) and choose **Settings…**. Settings
+are stored as JSON in the app data folder (`settings.json`, via
+`tauri-plugin-store`) and apply immediately: latency target (restarts the
+sampler), RAM and latency colour thresholds, network units, window mode
+(pinned to desktop, always on top, normal), card opacity, and start on login.
+Invalid or unreadable stored settings fall back to the defaults.
 
 ### Notes and deviations from the design doc
 

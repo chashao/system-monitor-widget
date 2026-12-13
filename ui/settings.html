@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Widget settings</title>
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <form id="settings" novalidate>
+      <fieldset>
+        <legend>Latency</legend>
+        <label>
+          Target host (IPv4)
+          <input name="latencyTarget" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" />
+        </label>
+        <p class="error" data-error="latencyTarget"></p>
+        <div class="pair">
+          <label>Amber from (ms)<input name="latency.amberMs" type="number" min="1" step="1" /></label>
+          <label>Red above (ms)<input name="latency.redMs" type="number" min="1" step="1" /></label>
+        </div>
+        <p class="error" data-error="latency"></p>
+        <label>Red when loss above (%)<input name="latency.lossRedPct" type="number" min="0" max="100" step="0.5" /></label>
+        <p class="error" data-error="lossRedPct"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Memory</legend>
+        <div class="pair">
+          <label>Amber from (%)<input name="ram.amberPct" type="number" min="1" max="100" step="1" /></label>
+          <label>Red above (%)<input name="ram.redPct" type="number" min="1" max="100" step="1" /></label>
+        </div>
+        <p class="error" data-error="ram"></p>
+        <label>Red when commit above (%)<input name="ram.commitRedPct" type="number" min="1" max="100" step="1" /></label>
+        <p class="error" data-error="commitRedPct"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Display</legend>
+        <label>
+          Network units
+          <select name="rateUnit">
+            <option value="bits">Bits (Mb/s)</option>
+            <option value="bytes">Bytes (MB/s)</option>
+          </select>
+        </label>
+        <label>
+          Window
+          <select name="windowMode">
+            <option value="pinned">Pinned to desktop</option>
+            <option value="onTop">Always on top</option>
+            <option value="normal">Normal window</option>
+          </select>
+        </label>
+        <label>
+          Opacity <output name="opacityOut"></output>
+          <input name="opacity" type="range" min="30" max="100" step="5" />
+        </label>
+        <p class="error" data-error="opacity"></p>
+        <label class="check"><input name="startOnLogin" type="checkbox" /> Start on login</label>
+      </fieldset>
+
+      <p class="error" data-error="save" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="reset">Restore defaults</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit" id="save" class="primary">Save</button>
+      </div>
+    </form>
+    <script type="module" src="/src/settings-page.ts"></script>
+  </body>
+</html>

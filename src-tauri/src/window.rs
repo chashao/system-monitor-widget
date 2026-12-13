@@ -3,6 +3,18 @@
 
 use tauri::{Runtime, WebviewWindow};
 
+use crate::WindowMode;
+
+/// Put the widget in `mode`: pinned under other windows, always on top, or normal.
+pub fn apply_mode<R: Runtime>(w: &WebviewWindow<R>, mode: WindowMode) {
+    if let Err(e) = w.set_always_on_top(mode == WindowMode::OnTop) {
+        tracing::warn!("set_always_on_top failed: {e}");
+    }
+    if mode == WindowMode::Pinned {
+        pin_to_desktop(w);
+    }
+}
+
 #[cfg(windows)]
 pub fn pin_to_desktop<R: Runtime>(w: &WebviewWindow<R>) {
     use windows::Win32::UI::WindowsAndMessaging::{

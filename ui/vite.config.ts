@@ -11,5 +11,12 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2022",
+    // Two pages: the widget card and the settings window.
+    rolldownOptions: {
+      input: {
+        main: "index.html",
+        settings: "settings.html",
+      },
+    },
   },
 });
